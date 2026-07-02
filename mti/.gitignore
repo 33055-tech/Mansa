@@ -1,0 +1,62 @@
+# Dependencies
+node_modules/
+.npm
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+
+# Environment files – NEVER commit real .env files
+.env
+.env.local
+.env.*.local
+.env.development
+.env.production
+.env.staging
+# Allow only the example template
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Runtime data
+pids/
+*.pid
+*.seed
+*.pid.lock
+
+# Coverage
+coverage/
+*.lcov
+.nyc_output/
+
+# TypeScript
+*.tsbuildinfo
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Docker volumes (local dev)
+postgres-data/
+redis-data/
+elasticsearch-data/
+mongo-data/
+
+# Prisma generated client (regenerated on install)
+backend/src/generated/
+
+# SSL certs (local dev self-signed)
+infrastructure/nginx/certs/*.pem
+infrastructure/nginx/certs/*.key
+!infrastructure/nginx/certs/.gitkeep

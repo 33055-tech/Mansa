@@ -1,0 +1,204 @@
+# ============================================================
+# MTI – Docker Compose (Local Development)
+# ============================================================
+# Services:
+#   backend      – Express API (TypeScript)
+#   frontend     – Next.js UI
+#   postgres     – PostgreSQL 15 + PostGIS
+#   mongodb      – MongoDB 7
+#   redis        – Redis 7 (cache + token blacklist)
+#   elasticsearch – Elasticsearch 8 (global search)
+#   nginx        – Reverse proxy (optional in dev, useful for SSL testing)
+# ============================================================
+
+version: '3.9'
+
+networks:
+  mti-network:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  mongo-data:
+  redis-data:
+  elasticsearch-data:
+
+services:
+
+  # ── PostgreSQL + PostGIS ───────────────────────────────────
+  postgres:
+    image: postgis/postgis:15-3.4-alpine
+    container_name: mti-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-mti_db}
+      POSTGRES_USER: ${POSTGRES_USER:-mti_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev_password_change_in_prod}
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - mti-network
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-mti_user} -d ${POSTGRES_DB:-mti_db}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ── MongoDB ────────────────────────────────────────────────
+  mongodb:
+    image: mongo:7.0
+    container_name: mti-mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-mti_mongo_user}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-dev_password_change_in_prod}
+      MONGO_INITDB_DATABASE: ${MONGO_DB:-mti_profiles}
+    ports:
+      - '27017:27017'
+    volumes:
+      - mongo-data:/data/db
+    networks:
+      - mti-network
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ── Redis ──────────────────────────────────────────────────
+  redis:
+    image: redis:7.2-alpine
+    container_name: mti-redis
+    restart: unless-stopped
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD:-dev_redis_password}
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+      --save 60 1000
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis-data:/data
+    networks:
+      - mti-network
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-a', '${REDIS_PASSWORD:-dev_redis_password}', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Elasticsearch ──────────────────────────────────────────
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.10.4
+    container_name: mti-elasticsearch
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=true
+      - ELASTIC_PASSWORD=${ELASTICSEARCH_PASSWORD:-dev_elastic_password}
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m  # Limit memory for local dev
+    ports:
+      - '9200:9200'
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    networks:
+      - mti-network
+    healthcheck:
+      test: >
+        curl -s -u elastic:${ELASTICSEARCH_PASSWORD:-dev_elastic_password}
+        http://localhost:9200/_cluster/health | grep -q '"status":"green"\|"status":"yellow"'
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  # ── Backend API ────────────────────────────────────────────
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: builder  # Use builder stage in dev for faster rebuilds
+    container_name: mti-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      POSTGRES_HOST: postgres
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-mti_user}:${POSTGRES_PASSWORD:-dev_password_change_in_prod}@postgres:5432/${POSTGRES_DB:-mti_db}?schema=public"
+      REDIS_HOST: redis
+      MONGO_HOST: mongodb
+      MONGO_URI: "mongodb://${MONGO_USER:-mti_mongo_user}:${MONGO_PASSWORD:-dev_password_change_in_prod}@mongodb:27017/${MONGO_DB:-mti_profiles}?authSource=admin"
+      ELASTICSEARCH_NODE: http://elasticsearch:9200
+    ports:
+      - '4000:4000'
+    volumes:
+      # Hot-reload: mount source code in dev
+      - ./backend/src:/app/backend/src:ro
+      - ./shared/src:/app/shared/src:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mongodb:
+        condition: service_healthy
+    networks:
+      - mti-network
+    command: ['npm', '--workspace=backend', 'run', 'dev']
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://localhost:4000/api/health']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # ── Frontend UI ────────────────────────────────────────────
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      target: builder
+    container_name: mti-frontend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+    ports:
+      - '3000:3000'
+    volumes:
+      - ./frontend/src:/app/frontend/src:ro
+    depends_on:
+      - backend
+    networks:
+      - mti-network
+    command: ['npm', '--workspace=frontend', 'run', 'dev']
+
+  # ── Nginx (optional in dev – useful for SSL / proxy testing) ─
+  nginx:
+    build:
+      context: ./infrastructure/nginx
+      dockerfile: Dockerfile
+    container_name: mti-nginx
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./infrastructure/nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      - backend
+      - frontend
+    networks:
+      - mti-network
+    profiles:
+      - nginx  # Only starts when: docker-compose --profile nginx up

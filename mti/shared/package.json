@@ -1,0 +1,20 @@
+{
+  "name": "@mti/shared",
+  "version": "1.0.0",
+  "description": "MTI Shared Types & Constants",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    "./types": "./dist/types/index.js",
+    "./*": "./dist/*",
+    "./": "./dist/"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch"
+  },
+  "devDependencies": {
+    "typescript": "^5.2.0"
+  }
+}

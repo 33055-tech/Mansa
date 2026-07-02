@@ -1,0 +1,69 @@
+@import "tailwindcss";
+
+/* ── MTI Brand Variables ──────────────────────────────────── */
+:root {
+  --mti-blue:      #1d4ed8;
+  --mti-blue-dark: #1e3a8a;
+  --mti-green:     #16a34a;
+  --mti-amber:     #d97706;
+  --mti-red:       #dc2626;
+  --mti-slate:     #1e293b;
+}
+
+/* ── Base ─────────────────────────────────────────────────── */
+html {
+  font-size: 16px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  @apply bg-slate-50 text-slate-900 antialiased;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+/* ── Leaflet overrides ────────────────────────────────────── */
+/* Ensure map tiles render correctly inside flex containers */
+.leaflet-container {
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  border-radius: 0.5rem;
+}
+
+/* Fix Leaflet default icon path issues in Next.js */
+.leaflet-default-icon-path {
+  background-image: url('/leaflet/marker-icon.png');
+}
+
+/* ── MTI Score Badge colours ──────────────────────────────── */
+.mti-score-platinum  { @apply bg-purple-100 text-purple-800 border border-purple-300; }
+.mti-score-gold      { @apply bg-yellow-100 text-yellow-800 border border-yellow-300; }
+.mti-score-silver    { @apply bg-slate-100  text-slate-700  border border-slate-300; }
+.mti-score-bronze    { @apply bg-orange-100 text-orange-800 border border-orange-300; }
+
+/* ── Map marker popup ─────────────────────────────────────── */
+.mti-popup .leaflet-popup-content-wrapper {
+  @apply shadow-lg rounded-xl border border-slate-200 p-0;
+}
+.mti-popup .leaflet-popup-content {
+  margin: 0;
+  width: auto !important;
+}
+.mti-popup .leaflet-popup-tip {
+  @apply bg-white;
+}
+
+/* ── Mobile-first card ────────────────────────────────────── */
+.mti-card {
+  @apply bg-white rounded-xl border border-slate-200 shadow-sm;
+}
+
+/* ── Loading skeleton ─────────────────────────────────────── */
+.skeleton {
+  @apply animate-pulse bg-slate-200 rounded;
+}
+
+/* ── Scrollbar ────────────────────────────────────────────── */
+::-webkit-scrollbar       { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { @apply bg-slate-100; }
+::-webkit-scrollbar-thumb { @apply bg-slate-300 rounded-full; }

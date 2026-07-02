@@ -1,0 +1,664 @@
+openapi: 3.0.3
+
+info:
+  title: MTI – Merchant Trust-Link API
+  description: |
+    Bank-grade Trade Credit platform API for the Kenyan market (all 47 counties).
+
+    ## Terminology
+    This API strictly uses the following terminology:
+    - **Trade Credit** (not "loan")
+    - **Stock Advance** (not "lending")
+    - **Retailer** (not "borrower")
+    - **Wholesaler** (not "lender")
+    - **Settlement** (not "repayment")
+
+    ## Authentication
+    All protected endpoints require a valid JWT passed as an **HttpOnly cookie** (`mti_access`).
+    Obtain tokens via `POST /api/auth/login`.
+
+    ## Rate Limiting
+    - General: 100 requests per minute per IP
+    - Auth endpoints: 10 requests per 15 minutes per IP
+
+    ## Error Format
+    All errors return a consistent JSON envelope:
+    ```json
+    { "success": false, "code": "ERROR_CODE", "message": "Human-readable message" }
+    ```
+  version: 1.0.0
+  contact:
+    name: MTI Support
+    email: support@mti.co.ke
+
+servers:
+  - url: https://app.mti.co.ke
+    description: Production
+  - url: http://localhost:4000
+    description: Local development
+
+tags:
+  - name: Health
+    description: Service liveness and readiness probes
+  - name: Auth
+    description: Authentication, 2FA, and session management
+  - name: Wallets
+    description: Virtual wallets and double-entry ledger
+  - name: Trade Credits
+    description: Stock advance engine (request, approve, decline, settle)
+  - name: Discovery
+    description: Location-based user discovery and directory
+  - name: Daraja
+    description: M-PESA integration (STK Push, C2B, verification)
+  - name: Webhooks
+    description: Daraja callback endpoints (called by Safaricom)
+  - name: Admin
+    description: Super-Admin management endpoints (require SUPER_ADMIN role)
+
+# ── Common Schemas ─────────────────────────────────────────────
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: mti_access
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [success, code, message]
+      properties:
+        success:
+          type: boolean
+          example: false
+        code:
+          type: string
+          example: UNAUTHORISED
+        message:
+          type: string
+          example: You must be logged in to access this resource.
+        details:
+          type: array
+          items:
+            type: object
+
+    User:
+      type: object
+      properties:
+        id:           { type: string, format: uuid }
+        email:        { type: string, format: email }
+        phoneNumber:  { type: string, example: "+254712345678" }
+        role:         { type: string, enum: [RETAILER, WHOLESALER, SUPER_ADMIN] }
+        status:       { type: string, enum: [PENDING_VERIFICATION, ACTIVE, SUSPENDED, DEACTIVATED] }
+        fullName:     { type: string }
+        businessName: { type: string }
+        county:       { type: string, example: Nairobi }
+        mtiScore:     { type: integer, minimum: 0, maximum: 100, example: 65 }
+        tillVerified: { type: boolean }
+        emailVerified:{ type: boolean }
+        twoFaEnabled: { type: boolean }
+        createdAt:    { type: string, format: date-time }
+
+    WalletBalance:
+      type: object
+      properties:
+        walletId:           { type: string, format: uuid }
+        currency:           { type: string, example: KES }
+        balanceKes:         { type: number, example: 50000.00 }
+        lockedKes:          { type: number, example: 5000.00 }
+        availableKes:       { type: number, example: 45000.00 }
+        balanceFormatted:   { type: string, example: "KES 50,000.00" }
+        availableFormatted: { type: string, example: "KES 45,000.00" }
+        lastUpdated:        { type: string, format: date-time }
+
+    TradeCredit:
+      type: object
+      properties:
+        id:                      { type: string, format: uuid }
+        retailerId:              { type: string, format: uuid }
+        wholesalerId:            { type: string, format: uuid }
+        retailerName:            { type: string }
+        wholesalerName:          { type: string }
+        principalKes:            { type: number, example: 10000.00 }
+        interestRatePct:         { type: number, example: 5.0 }
+        interestKes:             { type: number, example: 500.00 }
+        facilitationFeeKes:      { type: number, example: 59.00 }
+        totalDueKes:             { type: number, example: 10559.00 }
+        status:
+          type: string
+          enum: [PENDING, ACTIVE, SETTLED, OVERDUE, SOFT_LOCKED, DECLINED, CANCELLED]
+        retailerMtiScoreAtRequest: { type: integer, example: 65 }
+        creditPeriodDays:        { type: integer, example: 30 }
+        requestedAt:             { type: string, format: date-time }
+        approvedAt:              { type: string, format: date-time, nullable: true }
+        dueDate:                 { type: string, format: date-time, nullable: true }
+        settledAt:               { type: string, format: date-time, nullable: true }
+        goodsDescription:        { type: string, nullable: true }
+
+    Settlement:
+      type: object
+      properties:
+        id:                      { type: string, format: uuid }
+        tradeCreditId:           { type: string, format: uuid }
+        amountKes:               { type: number, example: 10559.00 }
+        principalPortionKes:     { type: number, example: 10000.00 }
+        interestPortionKes:      { type: number, example: 500.00 }
+        wholesalerShareKes:      { type: number, example: 10350.00 }
+        platformShareKes:        { type: number, example: 209.00 }
+        facilitationFeeKes:      { type: number, example: 59.00 }
+        mpesaReceiptNumber:      { type: string, example: QKL123ABC }
+        wasOnTime:               { type: boolean }
+        daysFromDueDate:         { type: integer, example: -2 }
+        mtiScoreBeforeSettlement:{ type: integer }
+        mtiScoreAfterSettlement: { type: integer }
+
+    NearbyUser:
+      type: object
+      properties:
+        id:           { type: string, format: uuid }
+        businessName: { type: string }
+        county:       { type: string }
+        mtiScore:     { type: integer }
+        latitude:     { type: number }
+        longitude:    { type: number }
+        distanceKm:   { type: number, example: 3.7 }
+
+    GlobalConfig:
+      type: object
+      properties:
+        key:         { type: string, example: FACILITATION_FEE_T1 }
+        value:       { type: string, example: '{"maxAmount":10000,"feePaisa":5900}' }
+        description: { type: string }
+        updatedAt:   { type: string, format: date-time }
+
+  responses:
+    Unauthorised:
+      description: JWT token missing or invalid
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Forbidden:
+      description: Insufficient role for this endpoint
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    ValidationError:
+      description: Request body or query parameter validation failed
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+# ── Paths ──────────────────────────────────────────────────────
+
+paths:
+
+  # ── Health ───────────────────────────────────────────────────
+
+  /api/health:
+    get:
+      tags: [Health]
+      summary: Liveness probe
+      description: Returns 200 if the process is alive. No DB checks.
+      responses:
+        '200':
+          description: Service is alive
+          content:
+            application/json:
+              example:
+                success: true
+                status: alive
+                service: mti-backend
+                timestamp: "2024-01-01T10:00:00.000Z"
+
+  /api/health/ready:
+    get:
+      tags: [Health]
+      summary: Readiness probe
+      description: Returns 200 if all dependencies (PostgreSQL, Redis) are ready.
+      responses:
+        '200':
+          description: All dependencies ready
+        '503':
+          description: One or more dependencies are down
+
+  # ── Auth ─────────────────────────────────────────────────────
+
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new account
+      description: |
+        Creates a new Retailer or Wholesaler account.
+        SUPER_ADMIN cannot self-register.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, phoneNumber, fullName, businessName, county, role]
+              properties:
+                email:        { type: string, format: email }
+                password:     { type: string, minLength: 8 }
+                phoneNumber:  { type: string, pattern: '^\+254[17]\d{8}$' }
+                fullName:     { type: string }
+                businessName: { type: string }
+                county:       { type: string }
+                role:         { type: string, enum: [RETAILER, WHOLESALER] }
+      responses:
+        '201':
+          description: Account created
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          description: Email or phone already registered
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Login
+      description: |
+        Authenticates a user. If 2FA is enabled and no TOTP code is provided,
+        returns 202 asking the client to collect the OTP.
+        On success, sets `mti_access` and `mti_refresh` HttpOnly cookies.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:    { type: string }
+                password: { type: string }
+                totpCode: { type: string, pattern: '^\d{6}$' }
+      responses:
+        '200':
+          description: Login successful
+        '202':
+          description: 2FA required
+          content:
+            application/json:
+              example:
+                success: true
+                requiresTwoFa: true
+                data:
+                  userId: "uuid-here"
+        '401':
+          description: Invalid credentials
+
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Logout
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200':
+          description: Logged out, cookies cleared
+
+  /api/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh access token
+      description: Rotates the refresh token and issues a new access token.
+      responses:
+        '200':
+          description: Tokens refreshed
+
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Get current user
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200':
+          description: Current user profile
+          content:
+            application/json:
+              schema:
+                properties:
+                  success: { type: boolean }
+                  data:
+                    properties:
+                      user: { $ref: '#/components/schemas/User' }
+
+  /api/auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Request password reset
+      description: Always returns 200. Sends a 30-minute reset link if email exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '200': { description: Reset link sent (or email not found – always 200) }
+
+  /api/auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Reset password using token
+      responses:
+        '200': { description: Password reset }
+        '400': { description: Token expired or invalid }
+
+  # ── Wallets ──────────────────────────────────────────────────
+
+  /api/wallets/balance:
+    get:
+      tags: [Wallets]
+      summary: Get own wallet balance
+      security: [{ cookieAuth: [] }]
+      description: Redis-cached (60 s TTL).
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                properties:
+                  data: { $ref: '#/components/schemas/WalletBalance' }
+
+  /api/wallets/ledger:
+    get:
+      tags: [Wallets]
+      summary: Get own ledger history
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, default: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 20, maximum: 100 }
+        - in: query
+          name: category
+          schema: { type: string }
+        - in: query
+          name: from
+          schema: { type: string, format: date }
+        - in: query
+          name: to
+          schema: { type: string, format: date }
+      responses:
+        '200': { description: Paginated ledger entries }
+
+  /api/wallets/statement:
+    get:
+      tags: [Wallets]
+      summary: Get 30-day statement with summary
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200': { description: Statement with credit/debit totals }
+
+  # ── Trade Credits ─────────────────────────────────────────────
+
+  /api/trade-credits:
+    get:
+      tags: [Trade Credits]
+      summary: List own trade credits (role-filtered)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string, enum: [PENDING, ACTIVE, SETTLED, OVERDUE, DECLINED, CANCELLED] }
+        - in: query
+          name: page
+          schema: { type: integer }
+        - in: query
+          name: limit
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Paginated list of trade credits
+
+    post:
+      tags: [Trade Credits]
+      summary: Request a new stock advance (Retailer only)
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required: [wholesalerId, goodsValueKes, interestRatePct]
+              properties:
+                wholesalerId:    { type: string, format: uuid }
+                goodsValueKes:   { type: number, minimum: 1 }
+                interestRatePct: { type: number, minimum: 1, maximum: 15 }
+                creditPeriodDays:{ type: integer, default: 30 }
+                goodsDescription:{ type: string }
+      responses:
+        '201': { description: Stock advance request created }
+        '403':
+          description: Soft-locked or capacity exceeded
+
+  /api/trade-credits/fee-quote:
+    get:
+      tags: [Trade Credits]
+      summary: Preview facilitation fee and interest
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - in: query
+          name: goodsValueKes
+          schema: { type: number }
+          required: true
+        - in: query
+          name: interestRatePct
+          schema: { type: number }
+          required: true
+      responses:
+        '200':
+          description: Fee quote breakdown
+          content:
+            application/json:
+              example:
+                data:
+                  principalKes: 10000
+                  interestKes: 500
+                  facilitationFeeKes: 59
+                  totalDueKes: 10559
+                  feeTier: TIER_1_UNDER_10K
+
+  /api/trade-credits/{id}/approve:
+    patch:
+      tags: [Trade Credits]
+      summary: Approve a stock advance (Wholesaler only)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          schema: { type: string, format: uuid }
+          required: true
+      responses:
+        '200': { description: Stock advance approved }
+        '403': { description: Not the wholesaler for this credit }
+
+  /api/trade-credits/{id}/decline:
+    patch:
+      tags: [Trade Credits]
+      summary: Decline a stock advance (Wholesaler only)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          schema: { type: string, format: uuid }
+          required: true
+      requestBody:
+        content:
+          application/json:
+            schema:
+              properties:
+                reason: { type: string }
+      responses:
+        '200': { description: Declined }
+
+  # ── Discovery ─────────────────────────────────────────────────
+
+  /api/discovery/wholesalers-near-me:
+    get:
+      tags: [Discovery]
+      summary: Find wholesalers within radius (PostGIS)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { in: query, name: lat,    required: true,  schema: { type: number } }
+        - { in: query, name: lng,    required: true,  schema: { type: number } }
+        - { in: query, name: radius, required: false, schema: { type: number, default: 10 } }
+      responses:
+        '200':
+          description: Nearby wholesalers sorted by distance
+          content:
+            application/json:
+              schema:
+                properties:
+                  data:
+                    properties:
+                      users:
+                        type: array
+                        items: { $ref: '#/components/schemas/NearbyUser' }
+                      radiusKm:   { type: number }
+                      fromCache:  { type: boolean }
+
+  /api/discovery/counties:
+    get:
+      tags: [Discovery]
+      summary: List all 47 Kenya counties
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200':
+          description: All 47 counties (Redis-cached 1 hr)
+
+  # ── Daraja ────────────────────────────────────────────────────
+
+  /api/daraja/verify-till:
+    post:
+      tags: [Daraja]
+      summary: Initiate KES 1 Till/Pochi verification ping
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              properties:
+                tillNumber: { type: string }
+      responses:
+        '202':
+          description: STK Push sent to device
+          content:
+            application/json:
+              example:
+                data:
+                  checkoutRequestId: ws_CO_123456
+
+  /api/daraja/pay:
+    post:
+      tags: [Daraja]
+      summary: Initiate STK Push for settlement (Retailer)
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              required: [tradeCreditId]
+              properties:
+                tradeCreditId: { type: string, format: uuid }
+      responses:
+        '202': { description: STK Push initiated }
+
+  # ── Webhooks ──────────────────────────────────────────────────
+
+  /api/webhooks/daraja/stk-callback:
+    post:
+      tags: [Webhooks]
+      summary: Daraja STK Push result callback
+      description: Called by Safaricom. Must respond within 8 seconds.
+      responses:
+        '200':
+          content:
+            application/json:
+              example:
+                ResultCode: 0
+                ResultDesc: Accepted
+
+  /api/webhooks/daraja/c2b-confirmation:
+    post:
+      tags: [Webhooks]
+      summary: Daraja C2B payment confirmation
+      responses:
+        '200': { description: Accepted }
+
+  # ── Admin ─────────────────────────────────────────────────────
+
+  /admin-portal/stats:
+    get:
+      tags: [Admin]
+      summary: Platform-wide statistics
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200':
+          description: Stats including users, active credits, overdue count, revenue
+
+  /admin-portal/users:
+    get:
+      tags: [Admin]
+      summary: List all users (paginated, filterable)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { in: query, name: role,   schema: { type: string } }
+        - { in: query, name: status, schema: { type: string } }
+        - { in: query, name: county, schema: { type: string } }
+        - { in: query, name: search, schema: { type: string } }
+        - { in: query, name: page,   schema: { type: integer } }
+      responses:
+        '200': { description: Paginated user list }
+
+  /admin-portal/users/{id}/override-score:
+    post:
+      tags: [Admin]
+      summary: Override a retailer's MTI score
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              required: [newScore, reason]
+              properties:
+                newScore: { type: integer, minimum: 0, maximum: 100 }
+                reason:   { type: string, minLength: 10 }
+      responses:
+        '200': { description: Score updated and broadcasted via Socket.io }
+
+  /admin-portal/config:
+    get:
+      tags: [Admin]
+      summary: Get all global config entries
+      security: [{ cookieAuth: [] }]
+      responses:
+        '200': { description: All config key-value pairs }
+
+  /admin-portal/config/{key}:
+    put:
+      tags: [Admin]
+      summary: Update a single config entry
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { in: path, name: key, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              required: [value]
+              properties:
+                value: { type: string }
+      responses:
+        '200': { description: Config updated and broadcasted }

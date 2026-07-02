@@ -1,0 +1,62 @@
+{
+  "root": true,
+  "parser": "@typescript-eslint/parser",
+  "parserOptions": {
+    "ecmaVersion": 2022,
+    "sourceType": "module",
+    "project": ["./tsconfig.base.json", "./backend/tsconfig.json", "./frontend/tsconfig.json"]
+  },
+  "plugins": ["@typescript-eslint", "prettier"],
+  "extends": [
+    "eslint:recommended",
+    "plugin:@typescript-eslint/recommended",
+    "plugin:@typescript-eslint/recommended-requiring-type-checking",
+    "prettier"
+  ],
+  "rules": {
+    "prettier/prettier": "error",
+    "@typescript-eslint/no-unused-vars": ["error", { "argsIgnorePattern": "^_" }],
+    "@typescript-eslint/explicit-function-return-type": "warn",
+    "@typescript-eslint/no-explicit-any": "error",
+    "@typescript-eslint/no-floating-promises": "error",
+    "@typescript-eslint/await-thenable": "error",
+    "no-console": ["warn", { "allow": ["warn", "error"] }],
+    "no-debugger": "error",
+    "prefer-const": "error",
+    "no-var": "error",
+
+    // MTI Terminology Enforcement – catch banned words in string literals and comments
+    "no-restricted-syntax": [
+      "error",
+      {
+        "selector": "Literal[value=/\\b(loan|loans|Loan|Loans|LOAN|LOANS)\\b/]",
+        "message": "MTI Terminology: Use 'Trade Credit' or 'Stock Advance' instead of 'Loan'."
+      },
+      {
+        "selector": "Literal[value=/\\b(lender|lenders|Lender|Lenders)\\b/]",
+        "message": "MTI Terminology: Use 'Wholesaler' instead of 'Lender'."
+      },
+      {
+        "selector": "Literal[value=/\\b(borrower|borrowers|Borrower|Borrowers)\\b/]",
+        "message": "MTI Terminology: Use 'Retailer' instead of 'Borrower'."
+      },
+      {
+        "selector": "Literal[value=/\\b(repayment|repayments|Repayment|Repayments)\\b/]",
+        "message": "MTI Terminology: Use 'Settlement' instead of 'Repayment'."
+      },
+      {
+        "selector": "Literal[value=/\\b(lending|Lending|LENDING)\\b/]",
+        "message": "MTI Terminology: Use 'Trade Credit' instead of 'Lending'."
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["**/*.test.ts", "**/*.spec.ts"],
+      "rules": {
+        "@typescript-eslint/no-explicit-any": "off"
+      }
+    }
+  ],
+  "ignorePatterns": ["dist/", "node_modules/", "*.js", "*.d.ts"]
+}
