@@ -43,7 +43,7 @@ interface AuditLogEntry {
 
 // ── Constants ─────────────────────────────────────────────────
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? '';
 const MAX_LIVE_LOGS = 50;
 
 // ── Dashboard ─────────────────────────────────────────────────

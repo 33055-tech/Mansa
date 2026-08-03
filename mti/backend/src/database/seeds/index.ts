@@ -11,14 +11,24 @@
  */
 
 import { PrismaClient, UserRole, UserStatus } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import dotenv from 'dotenv';
 import path from 'path';
+import { env } from '../../config/env';
 
-dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
+for (const envPath of [
+  path.resolve(__dirname, '../../.env'),
+  path.resolve(__dirname, '../../../../.env'),
+  path.resolve(process.cwd(), '.env'),
+]) {
+  dotenv.config({ path: envPath });
+}
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({
+  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL ?? 'postgresql://mti_user:Postgres1234@localhost:5432/mti_db?schema=public' }),
+});
 
 // ── Helpers ───────────────────────────────────────────────────
 
@@ -38,7 +48,7 @@ const seed = async (): Promise<void> => {
   // ── 1. Platform Revenue Wallet User ──────────────────────────
   // This is a special system user whose wallet accumulates platform revenue.
   // UUID is fixed and referenced in env: PLATFORM_REVENUE_WALLET_UUID
-  const platformWalletUserId = process.env.PLATFORM_REVENUE_WALLET_UUID ?? uuidv4();
+  const platformWalletUserId = env.PLATFORM_REVENUE_WALLET_UUID ?? uuidv4();
 
   const platformUser = await prisma.user.upsert({
     where: { email: 'platform-revenue@system.mti.internal' },
@@ -70,8 +80,8 @@ const seed = async (): Promise<void> => {
   log(`✅ Platform Revenue Wallet – userId: ${platformUser.id}`);
 
   // ── 2. Super-Admin User ────────────────────────────────────────
-  const adminEmail = process.env.ADMIN_INITIAL_EMAIL ?? 'admin@mti.co.ke';
-  const adminPassword = process.env.ADMIN_INITIAL_PASSWORD ?? 'ChangeMe@12345!';
+  const adminEmail = env.ADMIN_INITIAL_EMAIL ?? 'admin@mti.co.ke';
+  const adminPassword = env.ADMIN_INITIAL_PASSWORD ?? 'ChangeMe@12345!';
 
   const adminUser = await prisma.user.upsert({
     where: { email: adminEmail },

@@ -54,36 +54,53 @@ app.use(
   }),
 );
 
-// ── CORS – strict origin allowlist ──────────────────────────
-const allowedOrigins = env.ALLOWED_ORIGINS.split(',').map((o) => o.trim());
-if (env.NODE_ENV === 'development' || env.NODE_ENV === 'test') {
-  allowedOrigins.push('http://localhost:3000', 'http://127.0.0.1:3000');
-}
+// ── CORS – allow GitHub.dev preview origins and configured deployment origins ──────────────────────────
+const allowedOrigins = env.ALLOWED_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean);
+const githubDevOriginPattern = /^https?:\/\/([a-z0-9-]+\.)*app\.github\.dev$/i;
+const localhostOrigins = [
+  'http://localhost:3000',
+  'http://localhost:3001',
+  'http://127.0.0.1:3000',
+  'http://127.0.0.1:3001',
+  'http://0.0.0.0:3000',
+  'http://0.0.0.0:3001',
+];
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      // Allow server-to-server requests in all non-browser flows.
-      if (!origin) return callback(null, true);
-      if (origin && allowedOrigins.includes(origin)) return callback(null, true);
-      callback(new Error(`CORS: Origin '${origin}' is not allowed.`));
-    },
-    credentials: true, // Required for HttpOnly cookies
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-  }),
-);
+const corsOptions: cors.CorsOptions = {
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+
+    const isAllowed =
+      allowedOrigins.includes(origin) ||
+      localhostOrigins.includes(origin) ||
+      githubDevOriginPattern.test(origin) ||
+      (env.NODE_ENV === 'development' && origin.endsWith('.app.github.dev'));
+
+    if (isAllowed) return callback(null, true);
+
+    callback(new Error(`CORS: Origin '${origin}' is not allowed.`));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  optionsSuccessStatus: 200,
+};
+
+app.options('*', cors(corsOptions));
+app.use(cors(corsOptions));
 
 // ── Compression ─────────────────────────────────────────────────
 app.use(compression());
 
 // ── JSON BigInt serialization support ──────────────────────────────
-app.use((req, res, next) => {
+app.use((_req, res, next) => {
   const originalJson = res.json.bind(res);
   (res as any).json = (body?: any) => {
-    const safeBody = JSON.parse(JSON.stringify(body, (_key, value) =>
-      typeof value === 'bigint' ? value.toString() : value,
-    ));
+    const safeBody = JSON.parse(
+      JSON.stringify(body, (_key, value) =>
+        typeof value === 'bigint' ? value.toString() : value,
+      ),
+    );
     return originalJson(safeBody);
   };
   next();

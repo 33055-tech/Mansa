@@ -2,7 +2,11 @@
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "target": "ES2017",
-    "lib": ["dom", "dom.iterable", "ES2022"],
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "ES2022"
+    ],
     "allowJs": true,
     "jsx": "preserve",
     "module": "esnext",
@@ -12,12 +16,31 @@
     "rootDir": "..",
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"],
-      "@mti/shared/*": ["../shared/src/*"]
+      "@/*": [
+        "./src/*"
+      ],
+      "@mti/shared/*": [
+        "../shared/src/*"
+      ]
     },
-    "plugins": [{ "name": "next" }],
-    "incremental": true
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "incremental": true,
+    "noEmit": true,
+    "isolatedModules": true
   },
-  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts", "../shared/src/**/*.ts", "../shared/src/**/*.tsx"],
-  "exclude": ["node_modules"]
+  "include": [
+    "next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    ".next/types/**/*.ts",
+    "../shared/src/**/*.ts",
+    "../shared/src/**/*.tsx"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
 }

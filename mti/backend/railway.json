@@ -1,0 +1,14 @@
+{
+  "$schema": "https://railway.app/railway.schema.json",
+  "build": {
+    "builder": "NIXPACKS",
+    "buildCommand": "npm ci --workspace=shared --workspace=backend && npm --workspace=backend run db:generate && npm --workspace=shared run build && npm --workspace=backend run build"
+  },
+  "deploy": {
+    "startCommand": "npm --workspace=backend run start",
+    "healthcheckPath": "/api/health",
+    "healthcheckTimeout": 100,
+    "restartPolicyType": "ON_FAILURE",
+    "restartPolicyMaxRetries": 10
+  }
+}

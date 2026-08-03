@@ -9,8 +9,14 @@
 import dotenv from 'dotenv';
 import path from 'path';
 
-// Load .env file (ignored in production where env vars are injected by orchestrator)
-dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
+// Load backend-local .env first, then fall back to the monorepo root .env.
+for (const envPath of [
+  path.resolve(__dirname, '../../.env'),
+  path.resolve(__dirname, '../../../.env'),
+  path.resolve(process.cwd(), '.env'),
+]) {
+  dotenv.config({ path: envPath });
+}
 
 interface EnvConfig {
   // Application
@@ -18,6 +24,8 @@ interface EnvConfig {
   APP_PORT: number;
   APP_BASE_URL: string;
   FRONTEND_URL: string;
+  ADMIN_INITIAL_EMAIL: string;
+  ADMIN_INITIAL_PASSWORD: string;
 
   // PostgreSQL
   DATABASE_URL: string;
@@ -119,9 +127,11 @@ const parseEnv = (): EnvConfig => {
 
   const config: EnvConfig = {
     NODE_ENV: requireEnum('NODE_ENV', ['development', 'staging', 'production', 'test']),
-    APP_PORT: requireInt('APP_PORT', 4000),
+    APP_PORT: requireInt('APP_PORT', Number(process.env.PORT ?? 4000)),
     APP_BASE_URL: requireString('APP_BASE_URL'),
     FRONTEND_URL: requireString('FRONTEND_URL'),
+    ADMIN_INITIAL_EMAIL: requireString('ADMIN_INITIAL_EMAIL'),
+    ADMIN_INITIAL_PASSWORD: requireString('ADMIN_INITIAL_PASSWORD'),
 
     DATABASE_URL: requireString('DATABASE_URL'),
 

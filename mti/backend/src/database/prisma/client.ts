@@ -6,6 +6,7 @@
  */
 
 import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { logger } from '../../config/logger';
 
 declare global {
@@ -14,7 +15,11 @@ declare global {
 }
 
 const prismaClientSingleton = (): PrismaClient => {
+  const connectionString = process.env.DATABASE_URL ?? 'postgresql://mti_user:Postgres1234@localhost:5432/mti_db?schema=public';
+  const adapter = new PrismaPg({ connectionString });
+
   return new PrismaClient({
+    adapter,
     log: [
       { level: 'query', emit: 'event' },
       { level: 'error', emit: 'event' },

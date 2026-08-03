@@ -1,6 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Enable standalone output for Docker (smaller image, no node_modules)
+  // Enable standalone output for Railway and container deployments
   output: 'standalone',
 
   // Strict React mode
@@ -14,13 +14,19 @@ const nextConfig = {
 
   // Environment variables exposed to the browser
   env: {
-    NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000',
+    NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL ?? '',
     NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? '',
   },
 
-  // Image optimisation – allow backend domain for any user avatars
+  // Image optimisation – allow deployment domains used by the platform
   images: {
-    domains: ['localhost', 'app.mti.co.ke', 'cdn.mti.co.ke'],
+    domains: ['app.mti.co.ke', 'cdn.mti.co.ke', 'mti-frontend.up.railway.app', 'mti-backend.up.railway.app'],
+    remotePatterns: [
+      {
+        protocol: 'https',
+        hostname: '**.up.railway.app',
+      },
+    ],
   },
 
   // Webpack – handle Leaflet (which accesses window/document)

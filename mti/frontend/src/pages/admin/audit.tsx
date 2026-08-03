@@ -15,7 +15,7 @@ import { Activity, Filter, Wifi, WifiOff, ChevronLeft, ChevronRight } from 'luci
 import { io, Socket } from 'socket.io-client';
 import { api, ApiError } from '../../lib/api';
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? '';
 
 // ── Types ─────────────────────────────────────────────────────
 
